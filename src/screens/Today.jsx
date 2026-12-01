@@ -2,8 +2,10 @@ import { Header, Card, Btn, Ring, Bar, Empty } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { unlockAudio, useLive, useToday, fmt, fmtMax, fmtDur, fmtDate, useObjectUrl, addDays } from '../lib/util.js';
 import { get, byDate, memoryMode } from '../lib/db.js';
-import { loadContext, activitiesForDate, activeSession, lastBackupAge } from '../lib/data.js';
-import { sumNutrients, goalProgress, checkinStreak, GOAL_TYPES } from '../lib/calc.js';
+import { loadContext, activitiesForDate, activeSession, lastBackupAge, addDailySet, undoDailySet } from '../lib/data.js';
+import { useState } from 'preact/hooks';
+import { NumInput, Sheet, toast } from '../components/ui.jsx';
+import { sumNutrients, goalProgress, checkinStreak, GOAL_TYPES, dailyTotal, dailyStreak } from '../lib/calc.js';
 import { go } from '../lib/router.js';
 
 export function MacroBars({ sum, targets }) {
@@ -32,6 +34,69 @@ export function MacroBars({ sum, targets }) {
   );
 }
 
+function DailyCounter({ goal, ex, sessions, d }) {
+  const [custom, setCustom] = useState(false);
+  const [val, setVal] = useState(NaN);
+  const n = dailyTotal(goal.exerciseId, d, sessions);
+  const streak = dailyStreak(goal, sessions);
+  const done = n >= goal.total;
+  const step = goal.step || 10;
+  const unit = ex.kind === 'time' ? 's' : '';
+  const add = async (amount) => {
+    if (!(amount > 0)) return;
+    const before = n;
+    await addDailySet(goal, ex, amount);
+    if (before < goal.total && before + amount >= goal.total) toast(`Tagesziel geschafft: ${goal.total} ${ex.name}! 💪`);
+  };
+  const setsToday = (sessions || []).find((s) => s.id === `daily-${goal.id}-${d}`)?.entries[0].sets.length || 0;
+  return (
+    <Card>
+      <div class="hstack between" style={{ marginBottom: '8px' }}>
+        <div>
+          <div class="row-title">{ex.name}</div>
+          <div class="small muted">
+            Tageszähler · {setsToday} {setsToday === 1 ? 'Satz' : 'Sätze'}
+            {streak > 1 ? ` · ${streak} Tage in Folge` : ''}
+          </div>
+        </div>
+        <div class="big-num tnum" style={{ fontSize: '26px' }}>
+          <span class={done ? 'good-text' : ''}>{n}{unit}</span>
+          <span class="stat-unit"> / {goal.total}{unit}</span>
+        </div>
+      </div>
+      <Bar value={n} max={goal.total} color={done ? 'var(--good)' : undefined} height={10} />
+      <div class="hstack mt" style={{ gap: '8px' }}>
+        <Btn class="grow" icon="plus" onClick={() => add(step)}>
+          {step}{unit}
+        </Btn>
+        <Btn kind="secondary" onClick={() => setCustom(true)}>
+          Andere Zahl
+        </Btn>
+        <button class="icon-btn filled" aria-label="Letzten Satz rückgängig" onClick={async () => (await undoDailySet(goal)) && toast('Letzter Satz entfernt')} disabled={!setsToday}>
+          <Icon name="back" />
+        </button>
+      </div>
+      {custom && (
+        <Sheet open title={`${ex.name} eintragen`} onClose={() => setCustom(false)}>
+          <div class="stack">
+            <NumInput value={val} onChange={setVal} suffix={ex.kind === 'time' ? 'Sek.' : 'Wdh.'} decimals={false} autofocus />
+            <Btn
+              block
+              onClick={async () => {
+                await add(Math.round(val));
+                setCustom(false);
+                setVal(NaN);
+              }}
+            >
+              Hinzufügen
+            </Btn>
+          </div>
+        </Sheet>
+      )}
+    </Card>
+  );
+}
+
 export function Today() {
   const d = useToday();
   const ctx = useLive(loadContext, []);
@@ -51,7 +116,7 @@ export function Today() {
   const lastTrend = trend.length ? trend[trend.length - 1].trend : null;
   const weekAgo = trend.find((t) => t.date >= addDays(d, -7));
   const delta7 = lastTrend !== null && weekAgo && weekAgo.date <= addDays(d, -5) ? lastTrend - weekAgo.trend : null;
-  const goals = (ctx.goals || []).sort((a, b) => (a.type === 'weight' ? -1 : b.type === 'weight' ? 1 : a.createdAt - b.createdAt));
+  const goals = (ctx.goals || []).filter((g) => g.type !== 'daily_reps').sort((a, b) => (a.type === 'weight' ? -1 : b.type === 'weight' ? 1 : a.createdAt - b.createdAt));
   const h = new Date().getHours();
   const greet = h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend';
 
@@ -125,6 +190,14 @@ export function Today() {
           </Card>
         )}
 
+        {/* Tageszähler */}
+        {(ctx.goals || [])
+          .filter((g) => g.type === 'daily_reps')
+          .map((g) => {
+            const ex = ctx.exercises.find((e) => e.id === g.exerciseId);
+            return ex ? <DailyCounter goal={g} ex={ex} sessions={ctx.sessions} d={d} /> : null;
+          })}
+
         {/* Ernährung */}
         {targets && (
           <Card title="Ernährung" action={<Btn small kind="secondary" icon="plus" onClick={(e) => { e.stopPropagation(); go('/food/add'); }}>Essen</Btn>} class="tappable" onClick={() => go('/food')}>
@@ -158,7 +231,9 @@ export function Today() {
                   <div class="grow">
                     <div class="row-title">{s.name}</div>
                     <div class="row-sub">
-                      {s.entries.length} {s.entries.length === 1 ? 'Übung' : 'Übungen'} · {fmtDur((s.end - s.start) / 1000)}
+                      {s.daily
+                        ? `${s.entries[0].sets.reduce((a, x) => a + (x.r || x.t || 0), 0)} in ${s.entries[0].sets.length} Sätzen`
+                        : `${s.entries.length} ${s.entries.length === 1 ? 'Übung' : 'Übungen'} · ${fmtDur((s.end - s.start) / 1000)}`}
                     </div>
                   </div>
                 </div>

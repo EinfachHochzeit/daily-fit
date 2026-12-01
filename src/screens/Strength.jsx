@@ -64,7 +64,10 @@ export function KraftTab() {
               <div class="grow">
                 <div class="row-title">{s.name}</div>
                 <div class="row-sub">
-                  {fmtDate(s.date)} · {s.entries.length} {s.entries.length === 1 ? 'Übung' : 'Übungen'} · {fmtDur((s.end - s.start) / 1000)}
+                  {fmtDate(s.date)} ·{' '}
+                  {s.daily
+                    ? `${s.entries[0].sets.reduce((a, x) => a + (x.r || x.t || 0), 0)} in ${s.entries[0].sets.length} Sätzen`
+                    : `${s.entries.length} ${s.entries.length === 1 ? 'Übung' : 'Übungen'} · ${fmtDur((s.end - s.start) / 1000)}`}
                 </div>
               </div>
               {s.prs && s.prs.length > 0 && <span class="pr-badge">★ {s.prs.length}</span>}
@@ -509,7 +512,7 @@ export function SessionDetail({ id }) {
   };
   return (
     <div class="page no-tabs">
-      <Header title={s.name} sub={`${fmtDate(s.date)} · ${fmtDur((s.end - s.start) / 1000)}`} backTo="/train" right={<IconBtn name="trash" label="Löschen" onClick={remove} />} />
+      <Header title={s.name} sub={s.daily ? fmtDate(s.date) : `${fmtDate(s.date)} · ${fmtDur((s.end - s.start) / 1000)}`} backTo="/train" right={<IconBtn name="trash" label="Löschen" onClick={remove} />} />
       <div class="stack">
         {s.entries.map((en) => {
           const ex = exercises.find((e) => e.id === en.exerciseId);

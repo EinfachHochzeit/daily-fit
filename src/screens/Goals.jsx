@@ -21,7 +21,8 @@ function GoalEditor({ goal, ctx, onClose }) {
       (out.type === 'strength' && ex && (ex.kind === 'weight' ? out.weight > 0 && out.reps > 0 : ex.kind === 'time' ? out.secs > 0 : out.reps > 0)) ||
       (out.type === 'run_time' && out.km > 0 && out.secs > 0) ||
       (out.type === 'run_weekly' && out.km > 0) ||
-      (out.type === 'routine' && out.perWeek > 0 && out.what);
+      (out.type === 'routine' && out.perWeek > 0 && out.what) ||
+      (out.type === 'daily_reps' && out.exerciseId && out.total > 0 && out.step > 0);
     if (!ok) {
       toast('Bitte alle Felder ausfüllen');
       return;
@@ -94,6 +95,30 @@ function GoalEditor({ goal, ctx, onClose }) {
               </Field>
             )}
             {ex && <p class="tiny dim">{KINDS[ex.kind].label}</p>}
+          </>
+        )}
+        {g.type === 'daily_reps' && (
+          <>
+            <Field label="Übung">
+              <select class="input" value={g.exerciseId || ''} onChange={(e) => set('exerciseId')(e.currentTarget.value)}>
+                <option value="">Übung wählen …</option>
+                {ctx.exercises
+                  .filter((e) => !e.archived && e.kind !== 'weight')
+                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .map((e) => (
+                    <option value={e.id}>{e.name}</option>
+                  ))}
+              </select>
+            </Field>
+            <div class="grid2">
+              <Field label={ex && ex.kind === 'time' ? 'Sekunden pro Tag' : 'Wdh. pro Tag'}>
+                <NumInput value={g.total} onChange={set('total')} decimals={false} placeholder="100" />
+              </Field>
+              <Field label="Pro Satz (Knopf)">
+                <NumInput value={g.step} onChange={set('step')} decimals={false} placeholder="10" />
+              </Field>
+            </div>
+            <p class="tiny dim">Auf der Startseite erscheint ein Zähler. Tippe nach jedem Satz auf „+“, verteilt über den Tag.</p>
           </>
         )}
         {g.type === 'run_time' && (

@@ -23,8 +23,43 @@ export async function seedIfNeeded() {
   await setKV('seeded', true);
 }
 
+/** Sätze zum Tageszähler hinzufügen (eine Session pro Tag und Ziel) */
+export async function addDailySet(goal, exercise, amount) {
+  const date = today();
+  const id = `daily-${goal.id}-${date}`;
+  const now = Date.now();
+  const s = (await get('sessions', id)) || { id, date, daily: true, goalId: goal.id, name: `${exercise.name} (Tageszähler)`, workoutId: null, start: now, end: now, entries: [{ exerciseId: exercise.id, sets: [] }] };
+  const set = exercise.kind === 'time' ? { t: amount, done: true, ts: now } : { r: amount, done: true, ts: now };
+  s.entries[0].sets.push(set);
+  s.end = now;
+  await put('sessions', s);
+}
+
+export async function undoDailySet(goal) {
+  const id = `daily-${goal.id}-${today()}`;
+  const s = await get('sessions', id);
+  if (!s || !s.entries[0].sets.length) return false;
+  s.entries[0].sets.pop();
+  if (!s.entries[0].sets.length) {
+    const { del } = await import('./db.js');
+    await del('sessions', id);
+  } else {
+    s.end = s.entries[0].sets[s.entries[0].sets.length - 1].ts || s.end;
+    await put('sessions', s);
+  }
+  return true;
+}
+
 /** Einmalige Ergänzungen für bestehende Installationen */
 export async function migrate() {
+  if (!(await getKV('m2-pushups-daily', false))) {
+    const [goals, ex] = await Promise.all([all('goals'), all('exercises')]);
+    const push = ex.find((e) => e.name === 'Liegestütze');
+    if (push && !goals.some((g) => g.type === 'daily_reps' && g.exerciseId === push.id)) {
+      await put('goals', { id: uid(), type: 'daily_reps', exerciseId: push.id, total: 100, step: 10, createdAt: Date.now() });
+    }
+    await setKV('m2-pushups-daily', true);
+  }
   if (!(await getKV('m1-stretch-goal', false))) {
     const goals = await all('goals');
     if (!goals.some((g) => g.type === 'routine' && g.what === 'stretch')) {

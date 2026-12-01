@@ -297,8 +297,31 @@ export const GOAL_TYPES = {
   strength: 'Kraftziel',
   run_time: 'Laufzeit-Ziel',
   run_weekly: 'Wochenkilometer',
-  routine: 'Routine-Ziel'
+  routine: 'Routine-Ziel',
+  daily_reps: 'Tageszähler'
 };
+
+/** Summe der Wiederholungen (bzw. Sekunden) einer Übung an einem Tag */
+export function dailyTotal(exerciseId, date, sessions) {
+  let n = 0;
+  for (const s of sessions || []) {
+    if (s.date !== date || !s.end) continue;
+    for (const en of s.entries || []) if (en.exerciseId === exerciseId) for (const st of en.sets) if (st.done) n += st.r || st.t || 0;
+  }
+  return n;
+}
+
+/** Tage in Folge (bis heute bzw. gestern), an denen das Tagesziel erreicht wurde */
+export function dailyStreak(goal, sessions) {
+  let d = today();
+  if (dailyTotal(goal.exerciseId, d, sessions) < goal.total) d = addDays(d, -1);
+  let n = 0;
+  while (n < 3650 && dailyTotal(goal.exerciseId, d, sessions) >= goal.total) {
+    n++;
+    d = addDays(d, -1);
+  }
+  return n;
+}
 export const ROUTINE_WHAT = {
   workout: 'Krafttrainings',
   stretch: 'Dehneinheiten',
@@ -373,6 +396,16 @@ export function goalProgress(goal, ctx) {
       sub: `diese Woche ${fmtMax(km)} km`
     };
   }
+  if (goal.type === 'daily_reps') {
+    const ex = (exercises || []).find((e) => e.id === goal.exerciseId);
+    const n = dailyTotal(goal.exerciseId, today(), sessions);
+    const streak = dailyStreak(goal, sessions);
+    return {
+      pct: Math.min(1, n / (goal.total || 1)),
+      text: `${ex ? ex.name : 'Übung'}: ${goal.total} pro Tag`,
+      sub: `heute ${n} von ${goal.total}${streak > 1 ? ` · ${streak} Tage in Folge` : ''}`
+    };
+  }
   if (goal.type === 'routine') {
     const { from, to } = weekRange();
     const n = countActivities(goal.what, from, to, { sessions, runs, stretchlogs });
@@ -390,7 +423,7 @@ export function countActivities(what, from, to, { sessions, runs, stretchlogs })
   const ses = (sessions || []).filter((s) => s.end && inR(s.date));
   const rn = (runs || []).filter((r) => inR(r.date));
   const st = (stretchlogs || []).filter((s) => inR(s.date));
-  if (what === 'workout') return ses.length;
+  if (what === 'workout') return ses.filter((s) => !s.daily).length;
   if (what === 'run') return rn.length;
   if (what === 'stretch') return st.length;
   const days = new Set([...ses, ...rn, ...st].map((x) => x.date));
