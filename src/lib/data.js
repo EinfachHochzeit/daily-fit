@@ -1,0 +1,82 @@
+import { all, get, getKV, put, setKV, uid, inRange, byDate } from './db.js';
+import { weightTrend, effectiveTargets } from './calc.js';
+import { SEED_EXERCISES, SEED_WORKOUTS, BASIC_FOODS } from '../data/seed.js';
+import { addDays, today } from './util.js';
+
+export async function seedIfNeeded() {
+  if (await getKV('seeded', false)) return;
+  const byName = {};
+  for (const e of SEED_EXERCISES) {
+    const ex = { id: uid(), ...e, notes: '', createdAt: Date.now() };
+    byName[e.name] = ex.id;
+    await put('exercises', ex);
+  }
+  let order = 0;
+  for (const w of SEED_WORKOUTS) {
+    await put('workouts', {
+      id: uid(),
+      name: w.name,
+      order: order++,
+      items: w.items.map(([n, sets, reps]) => ({ exerciseId: byName[n], sets, reps }))
+    });
+  }
+  await setKV('seeded', true);
+}
+
+/** Alle Daten für Ziele/Dashboard */
+export async function loadContext() {
+  const [profile, checkins, exercises, sessions, runs, stretchlogs, goals] = await Promise.all([
+    getKV('profile', null),
+    all('checkins'),
+    all('exercises'),
+    all('sessions'),
+    all('runs'),
+    all('stretchlogs'),
+    all('goals')
+  ]);
+  const trend = weightTrend(checkins);
+  const curW = trend.length ? trend[trend.length - 1].trend : profile?.weight;
+  const targets = effectiveTargets(profile, curW);
+  return { profile, checkins, exercises, sessions, runs, stretchlogs, goals, trend, targets, curW };
+}
+
+export async function getFood(id) {
+  if (id && id.startsWith('basic-')) {
+    const local = await get('foods', id);
+    return local || BASIC_FOODS.find((f) => f.id === id);
+  }
+  return get('foods', id);
+}
+
+/** Lebensmittel als zuletzt genutzt markieren (Basis-Lebensmittel werden dabei lokal gespeichert). */
+export async function touchFood(food) {
+  const f = { ...food, lastUsed: Date.now(), uses: (food.uses || 0) + 1 };
+  await put('foods', f);
+  return f;
+}
+
+export async function logsForDate(date) {
+  return byDate('foodlog', date);
+}
+
+export async function activitiesForDate(date) {
+  const [sessions, runs, stretch] = await Promise.all([byDate('sessions', date), byDate('runs', date), byDate('stretchlogs', date)]);
+  return { sessions: sessions.filter((s) => s.end), runs, stretch };
+}
+
+export async function activeSession() {
+  const s = await all('sessions');
+  return s.find((x) => !x.end) || null;
+}
+
+export async function lastBackupAge() {
+  const t = await getKV('lastBackup', null);
+  const created = (await getKV('profile', null))?.createdAt;
+  const ref = t || created;
+  if (!ref) return 0;
+  return Math.floor((Date.now() - ref) / 86400000);
+}
+
+export async function recentRange(store, days) {
+  return inRange(store, addDays(today(), -days), today());
+}
