@@ -25,7 +25,7 @@ export function mapProduct(p) {
     id: 'off-' + p.code,
     barcode: p.code,
     name: name || 'Unbenanntes Produkt',
-    brand: (p.brands || '').split(',')[0].trim(),
+    brand: String(p.brands || '').split(',')[0].trim(),
     kcal: kcal === null ? null : Math.round(kcal),
     protein: num(n.proteins_100g),
     carbs: num(n.carbohydrates_100g),
@@ -65,9 +65,12 @@ export async function fetchBarcode(code) {
   return mapProduct({ ...j.product, code: j.product.code || code });
 }
 
-/** Textsuche (bevorzugt in Deutschland verkaufte Produkte). */
+/** Textsuche über search.openfoodfacts.org (die alte cgi-Suche erlaubt keine Browser-Abfragen mehr). */
 export async function searchProducts(q) {
-  const url = `https://de.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=25&fields=${FIELDS}`;
+  const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=30&langs=de&fields=${FIELDS}`;
   const j = await getJson(url, 12000);
-  return (j.products || []).map(mapProduct).filter((p) => p && p.kcal !== null);
+  if (j.errors && j.errors.length) throw new Error('Suche fehlgeschlagen');
+  return (j.hits || [])
+    .map((h) => mapProduct({ ...h, brands: Array.isArray(h.brands) ? h.brands.join(', ') : h.brands }))
+    .filter((p) => p && p.kcal !== null && p.name !== 'Unbenanntes Produkt');
 }
