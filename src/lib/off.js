@@ -79,5 +79,7 @@ export async function searchProducts(q) {
   if (j.errors && j.errors.length) throw new Error('Suche fehlgeschlagen');
   return (j.hits || [])
     .map((h) => mapProduct({ ...h, brands: Array.isArray(h.brands) ? h.brands.join(', ') : h.brands }))
+    // Suche liefert nicht alle Bewertungsfelder → beim Öffnen einmal vollständig per Barcode nachladen
+    .map((p) => p && { ...p, scoresFetched: false })
     .filter((p) => p && p.kcal !== null && p.name !== 'Unbenanntes Produkt');
 }
