@@ -8,6 +8,89 @@ import { loadContext, getFood, touchFood } from '../lib/data.js';
 import { sumNutrients, nutrientsFor } from '../lib/calc.js';
 import { BASIC_FOODS, MEALS, defaultMeal } from '../data/seed.js';
 import { fetchBarcode, searchProducts } from '../lib/off.js';
+import { NUTRI_COLORS, NOVA_INFO, nutrientLevels, LEVEL_TEXT, LEVEL_COLOR, novaOf, dayQuality } from '../lib/health.js';
+
+const ALLERGENS_DE = { milk: 'Milch', gluten: 'Gluten', eggs: 'Ei', nuts: 'Schalenfrüchte', peanuts: 'Erdnüsse', soybeans: 'Soja', fish: 'Fisch', crustaceans: 'Krebstiere', molluscs: 'Weichtiere', celery: 'Sellerie', mustard: 'Senf', 'sesame-seeds': 'Sesam', 'sulphur-dioxide-and-sulphites': 'Sulfite', lupin: 'Lupinen' };
+
+export function NutriBadge({ grade, size = 22 }) {
+  if (!grade) return null;
+  return (
+    <span
+      title={'Nutri-Score ' + grade.toUpperCase()}
+      style={{ background: NUTRI_COLORS[grade], color: grade === 'c' ? '#2a2200' : '#fff', width: size + 'px', height: size + 'px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: size * 0.6 + 'px', flexShrink: 0 }}
+    >
+      {grade.toUpperCase()}
+    </span>
+  );
+}
+
+function HealthCard({ food }) {
+  const [showAdd, setShowAdd] = useState(false);
+  const nova = novaOf(food);
+  const levels = nutrientLevels(food);
+  const adds = food.additives || [];
+  const all = (food.allergens || []).map((a) => ALLERGENS_DE[a] || a);
+  if (!food.nutriscore && !nova && !levels.length) return null;
+  return (
+    <Card title="Wie gesund?">
+      {food.nutriscore && (
+        <div style={{ marginBottom: '14px' }}>
+          <div class="small muted" style={{ marginBottom: '6px' }}>Nutri-Score</div>
+          <div class="hstack" style={{ gap: '4px' }}>
+            {['a', 'b', 'c', 'd', 'e'].map((g) => (
+              <span
+                style={{
+                  background: NUTRI_COLORS[g],
+                  color: g === 'c' ? '#2a2200' : '#fff',
+                  opacity: g === food.nutriscore ? 1 : 0.28,
+                  flex: g === food.nutriscore ? 1.6 : 1,
+                  height: g === food.nutriscore ? '40px' : '30px',
+                  borderRadius: '8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontWeight: 800,
+                  fontSize: g === food.nutriscore ? '20px' : '14px'
+                }}
+              >
+                {g.toUpperCase()}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      {nova && (
+        <div class="hstack" style={{ marginBottom: '12px' }}>
+          <span style={{ background: NOVA_INFO[nova].color, color: '#fff', fontWeight: 800, borderRadius: '8px', padding: '4px 10px', fontSize: '14px' }}>NOVA {nova}</span>
+          <span class="small">
+            {NOVA_INFO[nova].label}
+            {food.source === 'basic' && <span class="dim"> · Richtwert</span>}
+          </span>
+        </div>
+      )}
+      {levels.length > 0 && (
+        <div class="stack" style={{ gap: '6px' }}>
+          {levels.map((l) => (
+            <div class="hstack small">
+              <span class="dot" style={{ background: LEVEL_COLOR[l.level] }} />
+              <span class="grow">
+                {l.name}: <b>{LEVEL_TEXT[l.level]}</b>
+              </span>
+              {typeof l.value === 'number' && <span class="muted tnum">{fmtMax(l.value, 1)} g</span>}
+            </div>
+          ))}
+        </div>
+      )}
+      {adds.length > 0 && (
+        <button class="small muted mt" style={{ textAlign: 'left', display: 'block' }} onClick={() => setShowAdd(!showAdd)}>
+          {adds.length} {adds.length === 1 ? 'Zusatzstoff' : 'Zusatzstoffe'} {showAdd ? `: ${adds.join(', ')}` : '›'}
+        </button>
+      )}
+      {all.length > 0 && <div class="small muted mt">Allergene: {all.join(', ')}</div>}
+      <div class="tiny dim mt">{food.source === 'off' ? 'Bewertung: Open Food Facts.' : 'Ampel aus den Nährwerten berechnet.'} Ampel pro 100 g.</div>
+    </Card>
+  );
+}
 import { go, replace, back } from '../lib/router.js';
 
 const MEAL_SHORT = { breakfast: 'Früh', lunch: 'Mittag', dinner: 'Abend', snack: 'Snack' };
@@ -30,6 +113,7 @@ export function FoodDiary({ date }) {
   const ctx = useLive(loadContext, []);
   const logs = useLive(() => byDate('foodlog', d), [d]);
   const yLogs = useLive(() => byDate('foodlog', addDays(d, -1)), [d]);
+  const foods = useLive(() => all('foods'), []);
   const [quick, setQuick] = useState(null);
   if (!ctx || !logs) return null;
   const { targets } = ctx;
@@ -76,6 +160,8 @@ export function FoodDiary({ date }) {
           </div>
         </Card>
 
+        <QualityCard logs={logs} foods={foods} />
+
         {MEALS.map((m) => {
           const items = logs.filter((l) => l.meal === m.id).sort((a, b) => a.ts - b.ts);
           const ms = sumNutrients(items);
@@ -119,6 +205,37 @@ export function FoodDiary({ date }) {
       </div>
       {quick && <QuickAdd date={d} meal={quick.meal || defaultMeal()} entry={quick.id ? quick : null} onClose={() => setQuick(null)} />}
     </div>
+  );
+}
+
+/* ================= Tagesqualität ================= */
+function QualityCard({ logs, foods }) {
+  if (!foods) return null;
+  const byId = Object.fromEntries([...BASIC_FOODS, ...foods].map((f) => [f.id, f]));
+  const q = dayQuality(logs, byId);
+  if (!q || (q.novaCoverage < 0.05 && q.nsCoverage < 0.05)) return null;
+  const pct = (x) => Math.round(x * 100) + ' %';
+  const row = (label, value, color, sub) => (
+    <div>
+      <div class="hstack between small" style={{ marginBottom: '5px' }}>
+        <span>{label}</span>
+        <b class="tnum">{pct(value)}</b>
+      </div>
+      <div class="bar" style={{ height: '8px' }}>
+        <div class="bar-fill" style={{ width: value * 100 + '%', background: color }} />
+      </div>
+      {sub && <div class="tiny dim" style={{ marginTop: '3px' }}>{sub}</div>}
+    </div>
+  );
+  return (
+    <Card title="Qualität heute">
+      <div class="stack" style={{ gap: '12px' }}>
+        {q.novaCoverage >= 0.05 && row('Kalorien aus hochverarbeiteten Produkten', q.nova4, NOVA_INFO[4].color, q.novaCoverage < 0.95 ? `bewertet: ${pct(q.novaCoverage)} der Kalorien` : null)}
+        {q.nsCoverage >= 0.05 && row('Kalorien mit Nutri-Score A/B', q.good, NUTRI_COLORS.a, null)}
+        {q.nsCoverage >= 0.05 && row('Kalorien mit Nutri-Score D/E', q.bad, NUTRI_COLORS.e, q.nsCoverage < 0.95 ? `mit Nutri-Score: ${pct(q.nsCoverage)} der Kalorien` : null)}
+      </div>
+      <p class="tiny dim mt">Faustregel: möglichst wenig aus hochverarbeiteten Produkten (NOVA 4) und viel A/B.</p>
+    </Card>
   );
 }
 
@@ -238,6 +355,7 @@ export function FoodAdd({ date, meal }) {
           {fmt(f.kcal)} kcal / 100 g
         </div>
       </div>
+      <NutriBadge grade={f.nutriscore} />
       {f.fav && <Icon name="star" size={16} fill class="accent" />}
     </div>
   );
@@ -338,6 +456,14 @@ export function FoodPortion({ id, date, meal, entryId }) {
     }
   }, [food, entry]);
 
+  useEffect(() => {
+    // Ältere Open-Food-Facts-Produkte: Bewertungen einmalig nachladen
+    if (!food || food.source !== 'off' || food.scoresFetched || !food.barcode || !navigator.onLine) return;
+    fetchBarcode(food.barcode)
+      .then((p) => p && put('foods', { ...food, nutriscore: p.nutriscore, nova: p.nova, additives: p.additives, allergens: p.allergens, levels: p.levels, satfat: food.satfat ?? p.satfat, salt: food.salt ?? p.salt, scoresFetched: true }))
+      .catch(() => {});
+  }, [food && food.id]);
+
   if (food === undefined || entry === undefined) return null;
   if (!food)
     return (
@@ -375,6 +501,8 @@ export function FoodPortion({ id, date, meal, entryId }) {
       brand: f.brand || '',
       grams,
       ...n,
+      nova: novaOf(f),
+      nutriscore: f.nutriscore || null,
       ts: entry?.ts || Date.now()
     });
     toast(entry ? 'Gespeichert' : `${f.name} hinzugefügt`);
@@ -449,6 +577,7 @@ export function FoodPortion({ id, date, meal, entryId }) {
             {food.sugar !== null && food.sugar !== undefined ? ` · davon Zucker ${fmtMax(food.sugar)}` : ''}
           </div>
         </Card>
+        <HealthCard food={food} />
         <Btn block onClick={save}>
           {entry ? 'Speichern' : 'Hinzufügen'}
         </Btn>
@@ -682,7 +811,7 @@ export function FoodEditor({ id, barcode, date, meal }) {
     setF(
       existing
         ? { ...existing, unitLabel: existing.units?.[0]?.label || '', unitG: existing.units?.[0]?.g ?? NaN }
-        : { name: '', brand: '', barcode: barcode || '', kcal: NaN, protein: NaN, carbs: NaN, fat: NaN, sugar: NaN, unitLabel: 'Portion', unitG: NaN }
+        : { name: '', brand: '', barcode: barcode || '', kcal: NaN, protein: NaN, carbs: NaN, fat: NaN, sugar: NaN, satfat: NaN, salt: NaN, unitLabel: 'Portion', unitG: NaN }
     );
   }, [existing]);
   if (!f) return null;
@@ -704,6 +833,8 @@ export function FoodEditor({ id, barcode, date, meal }) {
       carbs: f.carbs || 0,
       fat: f.fat || 0,
       sugar: Number.isNaN(f.sugar) ? null : f.sugar,
+      satfat: f.satfat === undefined || Number.isNaN(f.satfat) ? null : f.satfat,
+      salt: f.salt === undefined || Number.isNaN(f.salt) ? null : f.salt,
       units: [...units, ...otherUnits],
       source: existing?.source === 'off' ? 'off' : existing?.source === 'basic' ? 'basic' : 'manual',
       incomplete: false
@@ -731,7 +862,7 @@ export function FoodEditor({ id, barcode, date, meal }) {
           onResult={(r) =>
             setF((cur) => {
               const nx = { ...cur };
-              for (const k of ['kcal', 'protein', 'carbs', 'fat', 'sugar']) if (r[k] !== undefined) nx[k] = r[k];
+              for (const k of ['kcal', 'protein', 'carbs', 'fat', 'sugar', 'satfat', 'salt']) if (r[k] !== undefined) nx[k] = r[k];
               return nx;
             })
           }
@@ -763,6 +894,12 @@ export function FoodEditor({ id, barcode, date, meal }) {
           </Field>
           <Field label="davon Zucker">
             <NumInput value={f.sugar} onChange={set('sugar')} suffix="g" />
+          </Field>
+          <Field label="gesättigte Fette">
+            <NumInput value={f.satfat} onChange={set('satfat')} suffix="g" />
+          </Field>
+          <Field label="Salz">
+            <NumInput value={f.salt} onChange={set('salt')} suffix="g" />
           </Field>
         </div>
         <div class="section-title" style={{ margin: '8px 0 0' }}>Portion (optional)</div>

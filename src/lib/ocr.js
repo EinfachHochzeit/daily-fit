@@ -173,6 +173,7 @@ export function parseNutrition(rawText) {
 
   const rules = [
     ['fat', /\bfett\b|^fett/i, /ges[aä]tt|davon|fetts[aä]ur|einfach|mehrfach/i],
+    ['satfat', /ges[aä]tt/i, /unges[aä]tt/i],
     ['carbs', /kohlen\s*hydrat|kohlenh/i, /davon/i],
     ['sugar', /zucker/i, null],
     ['protein', /ei\s*wei[sßb]*|elwei[sßb]*|eiwe[il]?[sßb]*|protein/i, null],
@@ -196,8 +197,7 @@ export function parseNutrition(rawText) {
   // erst alle Bezeichnungen untereinander, dann alle Werte untereinander → der Reihe nach zuordnen
   const SLOTS = [
     ['energy', /brennwert|energie/i, null],
-    ['satfat', /ges[aä]tt|fetts[aä]ur/i, null],
-    ['mono', /einfach|mehrfach/i, null],
+    ['mono', /einfach|mehrfach|unges[aä]tt/i, null],
     ...rules.filter(([k]) => k !== 'fat'),
     ['fat', /\bfett\b|^fett/i, null],
     ['polyol', /mehrwertig|st[aä]rke/i, null]
@@ -217,7 +217,7 @@ export function parseNutrition(rawText) {
   }
   if (labels.length >= 2 && values.length >= labels.length) {
     labels.forEach((key, i) => {
-      if (res[key] !== undefined || ['satfat', 'mono', 'polyol'].includes(key)) return;
+      if (res[key] !== undefined || ['mono', 'polyol'].includes(key)) return;
       const v = valuesIn(values[i])[0];
       if (v) res[key] = v.v;
     });

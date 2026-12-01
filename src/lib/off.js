@@ -1,5 +1,5 @@
 /* Open Food Facts – freie Lebensmitteldatenbank (Daten unter ODbL) */
-const FIELDS = 'code,product_name,product_name_de,generic_name_de,brands,nutriments,serving_quantity,serving_size,image_front_small_url,quantity';
+const FIELDS = 'code,product_name,product_name_de,generic_name_de,brands,nutriments,serving_quantity,serving_size,image_front_small_url,quantity,nutriscore_grade,nova_group,additives_tags,nutrient_levels,allergens_tags';
 
 const num = (v) => {
   const n = typeof v === 'string' ? parseFloat(v.replace(',', '.')) : v;
@@ -31,12 +31,19 @@ export function mapProduct(p) {
     carbs: num(n.carbohydrates_100g),
     fat: num(n.fat_100g),
     sugar: num(n.sugars_100g),
+    satfat: num(n['saturated-fat_100g']),
     fiber: num(n.fiber_100g),
     salt: num(n.salt_100g),
     image: p.image_front_small_url || null,
     units,
     source: 'off',
-    incomplete: kcal === null
+    incomplete: kcal === null,
+    nutriscore: /^[a-e]$/.test(String(p.nutriscore_grade || '')) ? p.nutriscore_grade : null,
+    nova: [1, 2, 3, 4].includes(Number(p.nova_group)) ? Number(p.nova_group) : null,
+    additives: (p.additives_tags || []).map((t) => String(t).replace(/^en:/, '').toUpperCase()),
+    allergens: (p.allergens_tags || []).map((t) => String(t).replace(/^[a-z]{2}:/, '')),
+    levels: p.nutrient_levels && typeof p.nutrient_levels === 'object' ? p.nutrient_levels : null,
+    scoresFetched: true
   };
 }
 
