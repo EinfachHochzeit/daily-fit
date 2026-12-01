@@ -195,7 +195,7 @@ export function lastSetsFor(exerciseId, sessions, excludeId) {
     .sort((a, b) => b.start - a.start);
   for (const s of sorted) {
     const en = (s.entries || []).find((e) => e.exerciseId === exerciseId);
-    if (en && en.sets.some((x) => x.done)) return { date: s.date, sets: en.sets.filter((x) => x.done) };
+    if (en && en.sets.some((x) => x.done)) return { date: s.date, start: s.start, sets: en.sets.filter((x) => x.done) };
   }
   return null;
 }

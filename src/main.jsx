@@ -8,17 +8,30 @@ import { registerSW } from 'virtual:pwa-register';
 
 registerSW({ immediate: true });
 
+const safeGet = (k) => {
+  try {
+    return sessionStorage.getItem(k);
+  } catch (e) {
+    return '1'; // ohne Speicher lieber nicht neu laden
+  }
+};
+const safeSet = (k) => {
+  try {
+    sessionStorage.setItem(k, '1');
+  } catch (e) {}
+};
+
 // Nach einem Update fehlende Code-Teile: einmal neu laden
 window.addEventListener('vite:preloadError', () => {
-  if (!sessionStorage.getItem('df-reloaded')) {
-    sessionStorage.setItem('df-reloaded', '1');
+  if (!safeGet('df-reloaded')) {
+    safeSet('df-reloaded');
     location.reload();
   }
 });
 window.addEventListener('unhandledrejection', (e) => {
   const m = String(e.reason && e.reason.message);
-  if (/dynamically imported module|Importing a module script failed/i.test(m) && !sessionStorage.getItem('df-reloaded')) {
-    sessionStorage.setItem('df-reloaded', '1');
+  if (/dynamically imported module|Importing a module script failed/i.test(m) && !safeGet('df-reloaded')) {
+    safeSet('df-reloaded');
     location.reload();
   }
 });

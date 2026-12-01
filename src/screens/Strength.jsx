@@ -36,7 +36,7 @@ export function KraftTab() {
             <div class="hstack">
               <div class="grow tappable" onClick={() => go('/workout/' + w.id)}>
                 <div class="row-title">{w.name}</div>
-                <div class="row-sub ellipsis">{w.items.map((i) => exName(i.exerciseId)).join(' · ') || 'Keine Übungen'}</div>
+                <div class="row-sub ellipsis">{w.items.map((i) => exName(i.exerciseId) + (i.weight > 0 ? ` ${String(i.weight).replace('.', ',')} kg` : '')).join(' · ') || 'Keine Übungen'}</div>
               </div>
               <button class="icon-btn acc" aria-label={w.name + ' starten'} onClick={() => startWorkout(w)} disabled={!w.items.length}>
                 <Icon name="play" fill size={18} />
@@ -80,13 +80,15 @@ export function KraftTab() {
 
 function makeSets(ex, target, last) {
   const n = target?.sets || last?.sets.length || 3;
+  const useTargetW = ex?.kind === 'weight' && target?.weight > 0 && (!last || (target.weightAt || 0) > (last.start || 0));
   const sets = [];
   for (let i = 0; i < n; i++) {
     const p = last?.sets[i] || last?.sets[last.sets.length - 1];
     sets.push({
-      pw: p?.w ?? null,
+      pw: useTargetW ? target.weight : p?.w ?? (ex?.kind === 'weight' && target?.weight > 0 ? target.weight : null),
       pr: p?.r ?? (ex?.kind !== 'time' ? target?.reps ?? null : null),
       pt: p?.t ?? (ex?.kind === 'time' ? target?.reps ?? null : null),
+      prev: p ? { w: p.w ?? null, r: p.r ?? null, t: p.t ?? null } : null,
       done: false
     });
   }
@@ -105,7 +107,7 @@ export async function startWorkout(w) {
   const entries = (w?.items || []).map((it) => {
     const ex = exercises.find((e) => e.id === it.exerciseId);
     const last = lastSetsFor(it.exerciseId, sessions);
-    return { exerciseId: it.exerciseId, target: { sets: it.sets, reps: it.reps }, sets: makeSets(ex, it, last) };
+    return { exerciseId: it.exerciseId, target: { sets: it.sets, reps: it.reps, weight: it.weight }, sets: makeSets(ex, it, last) };
   });
   const s = { id: uid(), date: today(), workoutId: w?.id || null, name: w?.name || 'Freies Training', start: Date.now(), end: null, entries };
   await put('sessions', s);
@@ -219,18 +221,14 @@ function RestBar({ end, onChange, onDone }) {
 function SetRow({ ex, set, idx, onChange, onToggle, onRemove }) {
   const isBw = ex.kind !== 'weight';
   const val = (k, pk) => (set[k] !== undefined && set[k] !== null ? set[k] : NaN);
-  const prev =
-    ex.kind === 'weight'
-      ? set.pw !== null && set.pw !== undefined
-        ? `${fmtMax(set.pw)}×${set.pr ?? '–'}`
-        : '–'
+  const pv = set.prev;
+  const prev = !pv
+    ? '–'
+    : ex.kind === 'weight'
+      ? `${fmtMax(pv.w)}×${pv.r ?? '–'}`
       : ex.kind === 'time'
-        ? set.pt
-          ? `${set.pt}s`
-          : '–'
-        : set.pr
-          ? `${set.pr}`
-          : '–';
+        ? `${pv.t}s`
+        : `${pv.r}`;
   return (
     <div class={'set-grid set-row' + (isBw ? ' bw' : '') + (set.done ? ' done' : '')}>
       <button class="set-no" onClick={onRemove} aria-label={`Satz ${idx + 1} entfernen`}>
@@ -374,7 +372,7 @@ export function SessionScreen({ id }) {
   };
 
   const saveAsWorkout = async () => {
-    const w = { id: uid(), name: 'Training ' + fmtDate(s.date, { noRelative: true }), order: Date.now(), items: s.entries.map((e) => ({ exerciseId: e.exerciseId, sets: e.sets.length, reps: e.sets[0]?.r || e.sets[0]?.t || 10 })) };
+    const w = { id: uid(), name: 'Training ' + fmtDate(s.date, { noRelative: true }), order: Date.now(), items: s.entries.map((e) => ({ exerciseId: e.exerciseId, sets: e.sets.length, reps: e.sets[0]?.r || e.sets[0]?.t || 10, weight: e.sets[0]?.w ?? undefined, weightAt: Date.now() })) };
     await put('workouts', w);
     toast('Als Training gespeichert');
     replace('/workout/' + w.id);
@@ -690,13 +688,18 @@ export function WorkoutEditor({ id }) {
                 <IconBtn name="down" label="Nach unten" size={18} onClick={() => move(i, 1)} />
                 <IconBtn name="trash" label="Entfernen" size={18} onClick={() => setW({ ...w, items: w.items.filter((_, j) => j !== i) })} />
               </div>
-              <div class="grid2 mt">
+              <div class={(ex?.kind === 'weight' ? 'grid3' : 'grid2') + ' mt'}>
                 <Field label="Sätze">
                   <NumInput value={it.sets} onChange={(v) => setItem(i, { sets: Number.isNaN(v) ? NaN : Math.round(v) })} decimals={false} />
                 </Field>
-                <Field label={ex?.kind === 'time' ? 'Ziel (Sek.)' : 'Ziel-Wdh.'}>
+                <Field label={ex?.kind === 'time' ? 'Ziel (Sek.)' : 'Wdh.'}>
                   <NumInput value={it.reps} onChange={(v) => setItem(i, { reps: Math.round(v) || null })} decimals={false} />
                 </Field>
+                {ex?.kind === 'weight' && (
+                  <Field label="Gewicht">
+                    <NumInput value={it.weight} onChange={(v) => setItem(i, { weight: Number.isNaN(v) ? undefined : v, weightAt: Date.now() })} suffix="kg" />
+                  </Field>
+                )}
               </div>
             </Card>
           );

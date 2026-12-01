@@ -1,0 +1,15 @@
+import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();
+const errs = []; p.on('pageerror', e => errs.push(e.message));
+await p.goto('http://localhost:5181/index.html'); await p.waitForTimeout(2000);
+await p.goto('http://localhost:5181/index.html#/train'); await p.waitForTimeout(600);
+await p.getByText('Ganzkörper A', { exact: true }).first().click(); await p.waitForTimeout(500);
+const bench = p.locator('.card').filter({ hasText: 'Bankdrücken' });
+await bench.locator('input').nth(2).fill('80');
+await p.screenshot({ path: '/tmp/shots/w1.png' });
+await p.getByText('Speichern & starten', { exact: true }).click(); await p.waitForTimeout(800);
+await p.mouse.wheel(0, 300); await p.waitForTimeout(300);
+await p.screenshot({ path: '/tmp/shots/w2.png' });
+console.log(errs.join('\n') || 'no errors');
+await b.close();

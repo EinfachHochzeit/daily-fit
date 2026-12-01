@@ -26,8 +26,17 @@ export const replace = (p) => {
   window.dispatchEvent(new HashChangeEvent('hashchange'));
 };
 export const back = (fallback = '/') => {
-  if (history.length > 1 && sessionStorage.getItem('df-nav') === '1') history.back();
+  if (history.length > 1 && navFlag) history.back();
   else replace(fallback);
 };
 // merken, dass innerhalb der App navigiert wurde (sonst führt "Zurück" aus der App heraus)
-window.addEventListener('hashchange', () => sessionStorage.setItem('df-nav', '1'));
+let navFlag = false;
+try {
+  navFlag = sessionStorage.getItem('df-nav') === '1';
+} catch (e) {}
+window.addEventListener('hashchange', () => {
+  navFlag = true;
+  try {
+    sessionStorage.setItem('df-nav', '1');
+  } catch (e) {}
+});

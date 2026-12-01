@@ -1,7 +1,7 @@
 import { Header, Card, Btn, Ring, Bar, Empty } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { useLive, useToday, fmt, fmtMax, fmtDur, fmtDate, useObjectUrl, addDays } from '../lib/util.js';
-import { get, byDate } from '../lib/db.js';
+import { get, byDate, memoryMode } from '../lib/db.js';
 import { loadContext, activitiesForDate, activeSession, lastBackupAge } from '../lib/data.js';
 import { sumNutrients, goalProgress, checkinStreak, GOAL_TYPES } from '../lib/calc.js';
 import { go } from '../lib/router.js';
@@ -63,6 +63,11 @@ export function Today() {
           <div class="card small" style={{ borderColor: 'var(--accent)' }}>
             <b class="accent">Vorschau mit Beispieldaten.</b>{' '}
             <span class="muted">Kamera, Barcodescanner, Online-Suche, Karten und Backup-Download funktionieren erst in der installierten App. Eingaben werden hier nicht dauerhaft gespeichert.</span>
+          </div>
+        )}
+        {memoryMode && !import.meta.env.VITE_PREVIEW && (
+          <div class="card small" style={{ borderColor: 'var(--danger)' }}>
+            <b class="danger-text">Speicher nicht verfügbar.</b> <span class="muted">Dein Browser blockiert die Datenspeicherung (z. B. privater Modus). Einträge gehen beim Schließen verloren.</span>
           </div>
         )}
         {active && (
