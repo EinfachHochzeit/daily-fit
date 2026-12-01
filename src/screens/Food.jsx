@@ -256,8 +256,8 @@ export function FoodAdd({ date, meal }) {
           </button>
         </div>
         <div class="grid2">
-          <Btn kind="secondary" small icon="edit" onClick={() => go('/food/edit/new' + qs({ d, meal: m }))}>
-            Eigenes Produkt
+          <Btn kind="secondary" small icon="camera" onClick={() => go('/food/edit/new' + qs({ d, meal: m }))}>
+            Eigenes / Foto
           </Btn>
           <Btn kind="secondary" small icon="flame" onClick={() => setQuick(true)}>
             Nur Kalorien
@@ -471,6 +471,66 @@ export function FoodPortion({ id, date, meal, entryId }) {
 }
 
 /* ================= Eigenes Produkt / bearbeiten ================= */
+function LabelScan({ onResult }) {
+  const fileRef = useRef();
+  const [busy, setBusy] = useState(null); // { p, msg }
+  const [info, setInfo] = useState(null);
+  const onFile = async (e) => {
+    const file = e.currentTarget.files[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    setInfo(null);
+    setBusy({ p: 0, msg: 'Wird vorbereitet …' });
+    try {
+      const { readLabel, parseNutrition } = await import('../lib/ocr.js');
+      const text = await readLabel(file, (p, msg) => setBusy({ p, msg }));
+      const r = parseNutrition(text);
+      onResult(r);
+      const labels = { kcal: 'Kalorien', fat: 'Fett', carbs: 'Kohlenhydrate', protein: 'Eiweiß' };
+      const missing = Object.keys(labels).filter((k) => r[k] === undefined).map((k) => labels[k]);
+      setInfo(
+        r.found.length === 0
+          ? { bad: true, text: 'Auf dem Foto wurden keine Nährwerte erkannt. Fotografiere die Tabelle gerade, scharf und formatfüllend – oder trag die Werte von Hand ein.' }
+          : {
+              bad: missing.length > 0 || r.plausible === false,
+              text:
+                (missing.length ? `Nicht erkannt: ${missing.join(', ')}. ` : 'Alle Hauptwerte erkannt. ') +
+                (r.plausible === false ? 'Die Werte passen nicht ganz zusammen – bitte mit der Verpackung vergleichen.' : 'Bitte kurz mit der Verpackung vergleichen.')
+            }
+      );
+    } catch (err) {
+      console.error(err);
+      setInfo({ bad: true, text: 'Texterkennung fehlgeschlagen. Beim ersten Mal muss sie einmalig geladen werden (ca. 6 MB) – prüfe die Internetverbindung.' });
+    }
+    setBusy(null);
+  };
+  return (
+    <Card>
+      <div class="hstack">
+        <Icon name="camera" class="accent" />
+        <div class="grow">
+          <div class="row-title">Nährwerte per Foto</div>
+          <div class="row-sub">Nährwerttabelle fotografieren, die Werte werden automatisch eingetragen</div>
+        </div>
+      </div>
+      {busy ? (
+        <div class="mt">
+          <div class="small muted" style={{ marginBottom: '6px' }}>{busy.msg}</div>
+          <div class="bar" style={{ height: '8px' }}>
+            <div class="bar-fill" style={{ width: Math.round(busy.p * 100) + '%' }} />
+          </div>
+        </div>
+      ) : (
+        <Btn block kind="secondary" icon="camera" class="mt" onClick={() => fileRef.current.click()}>
+          Tabelle fotografieren
+        </Btn>
+      )}
+      {info && <p class={'small mt ' + (info.bad ? 'danger-text' : 'good-text')}>{info.text}</p>}
+      <input ref={fileRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={onFile} />
+    </Card>
+  );
+}
+
 export function FoodEditor({ id, barcode, date, meal }) {
   const isNew = !id || id === 'new';
   const fid = isNew ? null : decodeURIComponent(id);
@@ -488,8 +548,8 @@ export function FoodEditor({ id, barcode, date, meal }) {
   const set = (k) => (v) => setF({ ...f, [k]: v });
 
   const save = async () => {
-    if (!f.name.trim()) return toast('Bitte einen Namen eingeben');
     if (!(f.kcal >= 0)) return toast('Bitte Kalorien pro 100 g eingeben');
+    if (!f.name.trim()) f.name = (f.brand && f.brand.trim()) || 'Produkt vom ' + fmtDate(today(), { noRelative: true, noWeekday: true });
     const units = f.unitG > 0 ? [{ label: f.unitLabel || 'Portion', g: f.unitG }] : [];
     const otherUnits = (existing?.units || []).slice(1);
     const out = {
@@ -525,9 +585,18 @@ export function FoodEditor({ id, barcode, date, meal }) {
     <div class="page no-tabs">
       <Header title={isNew ? 'Eigenes Produkt' : 'Produkt bearbeiten'} backTo="/food" right={!isNew && existing && existing.source !== 'basic' && <IconBtn name="trash" label="Löschen" onClick={remove} />} />
       <div class="stack">
-        {barcode && isNew && <p class="small muted">Barcode {barcode} ist nicht in Open Food Facts. Trage die Werte einmal von der Verpackung ab – beim nächsten Scan kennt die App das Produkt.</p>}
+        {barcode && isNew && <p class="small muted">Barcode {barcode} ist nicht in Open Food Facts. Trage die Werte einmal ein – am schnellsten per Foto der Nährwerttabelle. Beim nächsten Scan kennt die App das Produkt.</p>}
+        <LabelScan
+          onResult={(r) =>
+            setF((cur) => {
+              const nx = { ...cur };
+              for (const k of ['kcal', 'protein', 'carbs', 'fat', 'sugar']) if (r[k] !== undefined) nx[k] = r[k];
+              return nx;
+            })
+          }
+        />
         <Field label="Name">
-          <TextInput value={f.name} onInput={set('name')} placeholder="z. B. Proteinriegel Schoko" autofocus={isNew} />
+          <TextInput value={f.name} onInput={set('name')} placeholder="z. B. Proteinriegel Schoko" />
         </Field>
         <div class="grid2">
           <Field label="Marke (optional)">
