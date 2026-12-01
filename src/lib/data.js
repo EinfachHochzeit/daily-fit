@@ -23,6 +23,17 @@ export async function seedIfNeeded() {
   await setKV('seeded', true);
 }
 
+/** Einmalige Ergänzungen für bestehende Installationen */
+export async function migrate() {
+  if (!(await getKV('m1-stretch-goal', false))) {
+    const goals = await all('goals');
+    if (!goals.some((g) => g.type === 'routine' && g.what === 'stretch')) {
+      await put('goals', { id: uid(), type: 'routine', what: 'stretch', perWeek: 7, createdAt: Date.now() });
+    }
+    await setKV('m1-stretch-goal', true);
+  }
+}
+
 /** Alle Daten für Ziele/Dashboard */
 export async function loadContext() {
   const [profile, checkins, exercises, sessions, runs, stretchlogs, goals] = await Promise.all([

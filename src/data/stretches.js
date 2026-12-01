@@ -222,6 +222,23 @@ export const STRETCH_BY_ID = Object.fromEntries(STRETCHES.map((s) => [s.id, s]))
 
 export const PRESET_ROUTINES = [
   {
+    id: 'preset-taeglich',
+    name: 'Täglich 10 Min',
+    preset: true,
+    items: [
+      ['katzekuh', 40],
+      ['hueftbeuger', 30],
+      ['quadrizeps', 30],
+      ['vorbeuge', 45],
+      ['wade', 30],
+      ['schmetterling', 40],
+      ['brust', 30],
+      ['schulter', 30],
+      ['nacken', 30],
+      ['kind', 45]
+    ].map(([stretchId, secs]) => ({ stretchId, secs }))
+  },
+  {
     id: 'preset-ganzkoerper',
     name: 'Ganzkörper',
     preset: true,

@@ -39,6 +39,8 @@ window.addEventListener('unhandledrejection', (e) => {
 (async () => {
   try {
     await seedIfNeeded();
+    const { migrate } = await import('./lib/data.js');
+    await migrate();
     if (import.meta.env.VITE_PREVIEW) {
       const { getKV } = await import('./lib/db.js');
       if (!(await getKV('profile', null))) {

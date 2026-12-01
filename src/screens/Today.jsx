@@ -1,6 +1,6 @@
 import { Header, Card, Btn, Ring, Bar, Empty } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
-import { useLive, useToday, fmt, fmtMax, fmtDur, fmtDate, useObjectUrl, addDays } from '../lib/util.js';
+import { unlockAudio, useLive, useToday, fmt, fmtMax, fmtDur, fmtDate, useObjectUrl, addDays } from '../lib/util.js';
 import { get, byDate, memoryMode } from '../lib/db.js';
 import { loadContext, activitiesForDate, activeSession, lastBackupAge } from '../lib/data.js';
 import { sumNutrients, goalProgress, checkinStreak, GOAL_TYPES } from '../lib/calc.js';
@@ -191,7 +191,7 @@ export function Today() {
             <Btn kind="secondary" small onClick={() => go('/train?tab=kraft')}>
               Training
             </Btn>
-            <Btn kind="secondary" small onClick={() => go('/train?tab=dehnen')}>
+            <Btn kind="secondary" small onClick={() => { unlockAudio(); go('/stretch/play/preset-taeglich'); }}>
               Dehnen
             </Btn>
             <Btn kind="secondary" small onClick={() => go('/run/edit/new')}>

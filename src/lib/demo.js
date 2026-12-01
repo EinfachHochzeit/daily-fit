@@ -51,7 +51,6 @@ export async function seedDemo() {
   for (let k = 0; k < 10; k++) await put('stretchlogs', { id: 'demo-st' + k, date: addDays(t, -k * 3 - 1), ts: Date.now() - (k * 3 + 1) * 86400000, name: 'Nach dem Laufen', secs: 300, count: 9 });
   await put('goals', { id: uid(), type: 'strength', exerciseId: bench.id, weight: 100, reps: 1, createdAt: 2 });
   await put('goals', { id: uid(), type: 'run_time', km: 10, secs: 50 * 60, createdAt: 3 });
-  await put('goals', { id: uid(), type: 'routine', what: 'stretch', perWeek: 3, createdAt: 4 });
   // heutiges Essen
   const log = [
     ['Haferflocken', 60, 'breakfast'],
