@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Header, Card, Btn, Ring, Field, NumInput, TextInput, Seg, Sheet, Empty, IconBtn, toast, confirmDialog } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { MacroBars } from './Today.jsx';
-import { useLive, today, addDays, fmt, fmtMax, fmtDate } from '../lib/util.js';
+import { useLive, useToday, today, addDays, fmt, fmtMax, fmtDate } from '../lib/util.js';
 import { all, byDate, get, put, del, uid, byIndex } from '../lib/db.js';
 import { loadContext, getFood, touchFood } from '../lib/data.js';
 import { sumNutrients, nutrientsFor } from '../lib/calc.js';
@@ -24,7 +24,9 @@ function FoodThumb({ food }) {
 
 /* ================= Tagebuch ================= */
 export function FoodDiary({ date }) {
-  const d = date || today();
+  const t = useToday();
+  const d = date || t;
+  const dq = date && date !== t ? date : '';
   const ctx = useLive(loadContext, []);
   const logs = useLive(() => byDate('foodlog', d), [d]);
   const yLogs = useLive(() => byDate('foodlog', addDays(d, -1)), [d]);
@@ -84,7 +86,7 @@ export function FoodDiary({ date }) {
               action={
                 <div class="hstack" style={{ gap: '6px' }}>
                   {items.length > 0 && <span class="small muted tnum">{fmt(ms.kcal)} kcal</span>}
-                  <button class="icon-btn filled" style={{ width: '36px', height: '36px' }} aria-label={m.label + ' hinzufügen'} onClick={() => go('/food/add' + qs({ d, meal: m.id }))}>
+                  <button class="icon-btn filled" style={{ width: '36px', height: '36px' }} aria-label={m.label + ' hinzufügen'} onClick={() => go('/food/add' + qs({ d: dq, meal: m.id }))}>
                     <Icon name="plus" size={20} />
                   </button>
                 </div>
@@ -92,7 +94,7 @@ export function FoodDiary({ date }) {
             >
               {items.length ? (
                 items.map((l) => (
-                  <div class="row tappable" onClick={() => (l.foodId ? go(`/food/item/${encodeURIComponent(l.foodId)}` + qs({ d, meal: l.meal, entry: l.id })) : setQuick(l))}>
+                  <div class="row tappable" onClick={() => (l.foodId ? go(`/food/item/${encodeURIComponent(l.foodId)}` + qs({ d: dq, meal: l.meal, entry: l.id })) : setQuick(l))}>
                     <div class="grow">
                       <div class="row-title ellipsis">{l.name}</div>
                       <div class="row-sub">
@@ -340,8 +342,21 @@ export function FoodPortion({ id, date, meal, entryId }) {
   if (!food)
     return (
       <div class="page no-tabs">
-        <Header title="Nicht gefunden" backTo="/food" />
-        <Empty text="Dieses Lebensmittel gibt es nicht mehr." />
+        <Header title={entry ? entry.name : 'Nicht gefunden'} backTo="/food" />
+        <Empty text={entry ? `Das Produkt wurde gelöscht. Der Eintrag (${fmt(entry.kcal)} kcal) kann nur noch entfernt werden.` : 'Dieses Lebensmittel gibt es nicht mehr.'}>
+          {entry && (
+            <Btn
+              kind="danger"
+              icon="trash"
+              onClick={async () => {
+                await del('foodlog', entry.id);
+                replace('/food' + qs({ d: d === today() ? '' : d }));
+              }}
+            >
+              Eintrag löschen
+            </Btn>
+          )}
+        </Empty>
       </div>
     );
 
@@ -496,7 +511,7 @@ export function FoodEditor({ id, barcode, date, meal }) {
     delete out.unitG;
     await put('foods', out);
     toast('Produkt gespeichert');
-    if (isNew && date !== null) replace(`/food/item/${encodeURIComponent(out.id)}` + qs({ d: date || today(), meal }));
+    if (date || meal || isNew) replace(`/food/item/${encodeURIComponent(out.id)}` + qs({ d: date && date !== today() ? date : '', meal }));
     else back('/food');
   };
 
@@ -665,7 +680,14 @@ export function FoodScan({ date, meal }) {
           )}
         </div>
         {status === 'scanning' && <p class="small muted center-text">Halte den Barcode in den Rahmen.</p>}
-        {status === 'error' && <p class="small danger-text">{err}</p>}
+        {status === 'error' && (
+          <>
+            <p class="small danger-text">{err}</p>
+            <Btn kind="secondary" icon="barcode" onClick={() => location.reload()}>
+              Neu scannen
+            </Btn>
+          </>
+        )}
         <div class="hstack">
           <div class="grow">
             <TextInput value={manual} onInput={setManual} placeholder="Barcode eintippen" inputMode="numeric" />

@@ -4,6 +4,24 @@ import 'leaflet/dist/leaflet.css';
 import { App } from './App.jsx';
 import { seedIfNeeded } from './lib/data.js';
 import { unlockAudio } from './lib/util.js';
+import { registerSW } from 'virtual:pwa-register';
+
+registerSW({ immediate: true });
+
+// Nach einem Update fehlende Code-Teile: einmal neu laden
+window.addEventListener('vite:preloadError', () => {
+  if (!sessionStorage.getItem('df-reloaded')) {
+    sessionStorage.setItem('df-reloaded', '1');
+    location.reload();
+  }
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const m = String(e.reason && e.reason.message);
+  if (/dynamically imported module|Importing a module script failed/i.test(m) && !sessionStorage.getItem('df-reloaded')) {
+    sessionStorage.setItem('df-reloaded', '1');
+    location.reload();
+  }
+});
 
 (async () => {
   try {

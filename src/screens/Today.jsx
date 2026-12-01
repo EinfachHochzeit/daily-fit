@@ -1,6 +1,6 @@
 import { Header, Card, Btn, Ring, Bar, Empty } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
-import { useLive, today, fmt, fmtMax, fmtDur, fmtDate, useObjectUrl, addDays } from '../lib/util.js';
+import { useLive, useToday, fmt, fmtMax, fmtDur, fmtDate, useObjectUrl, addDays } from '../lib/util.js';
 import { get, byDate } from '../lib/db.js';
 import { loadContext, activitiesForDate, activeSession, lastBackupAge } from '../lib/data.js';
 import { sumNutrients, goalProgress, checkinStreak, GOAL_TYPES } from '../lib/calc.js';
@@ -33,14 +33,14 @@ export function MacroBars({ sum, targets }) {
 }
 
 export function Today() {
-  const d = today();
+  const d = useToday();
   const ctx = useLive(loadContext, []);
   const logs = useLive(() => byDate('foodlog', d), [d]);
   const acts = useLive(() => activitiesForDate(d), [d]);
   const checkin = useLive(() => get('checkins', d), [d]);
   const photo = useLive(() => get('photos', d), [d]);
   const active = useLive(activeSession, []);
-  const backupAge = useLive(lastBackupAge, []);
+  const backupAge = useLive(lastBackupAge, [d]);
   const thumb = useObjectUrl(photo?.thumb || photo?.blob);
 
   if (!ctx) return null;
@@ -116,7 +116,7 @@ export function Today() {
 
         {/* Ernährung */}
         {targets && (
-          <Card title="Ernährung" action={<Btn small kind="secondary" icon="plus" onClick={(e) => { e.stopPropagation(); go('/food/add?d=' + d); }}>Essen</Btn>} class="tappable" onClick={() => go('/food')}>
+          <Card title="Ernährung" action={<Btn small kind="secondary" icon="plus" onClick={(e) => { e.stopPropagation(); go('/food/add'); }}>Essen</Btn>} class="tappable" onClick={() => go('/food')}>
             <div class="hstack" style={{ gap: '18px' }}>
               <Ring value={sum.kcal} max={targets.kcal} size={116}>
                 <div class="big-num" style={{ fontSize: '24px' }}>{fmt(Math.abs(remaining))}</div>

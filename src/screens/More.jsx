@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Header, Card, Btn, Field, NumInput, Seg, Choice, Empty, toast, confirmDialog } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
-import { useLive, today, fmt, fmtDate, blobToDataUrl, dataUrlToBlob } from '../lib/util.js';
+import { useLive, today, fmt, fmtDate, toDateStr, blobToDataUrl, dataUrlToBlob } from '../lib/util.js';
 import { getKV, setKV, put, STORES, db, clearAll, notify } from '../lib/db.js';
 import { loadContext } from '../lib/data.js';
 import { ACTIVITY, RATES, computeTargets } from '../lib/calc.js';
@@ -33,7 +33,7 @@ export function More() {
       <div class="list">
         <Item icon="target" title="Ziele" sub="Gewicht, Kraft, Laufen, Routine" onClick={() => go('/goals')} />
         <Item icon="flame" title="Profil & Kalorienziele" sub="Körperdaten, Tagesziele, Pausentimer" onClick={() => go('/profile')} />
-        <Item icon="download" title="Backup & Wiederherstellung" sub={lastBackup ? 'Letztes Backup: ' + fmtDate(new Date(lastBackup).toISOString().slice(0, 10)) : 'Noch kein Backup'} onClick={() => go('/backup')} />
+        <Item icon="download" title="Backup & Wiederherstellung" sub={lastBackup ? 'Letztes Backup: ' + fmtDate(toDateStr(new Date(lastBackup))) : 'Noch kein Backup'} onClick={() => go('/backup')} />
         <Item icon="info" title="Über Daily Fit" sub="Datenquellen, Hinweise" onClick={() => go('/about')} />
       </div>
       <div class="section-title">Gefahrenzone</div>
@@ -184,19 +184,45 @@ async function exportAll() {
 
 async function importAll(data) {
   if (!data || data.app !== 'dailyfit' || !data.stores) throw new Error('Das ist keine Daily-Fit-Backup-Datei.');
-  await clearAll();
-  const d = await db();
+  // 1. Alles vorbereiten und prüfen, bevor irgendetwas gelöscht wird
+  const prepared = {};
   for (const s of STORES) {
     const rows = data.stores[s] || [];
+    if (!Array.isArray(rows)) throw new Error('Backup-Datei ist beschädigt (' + s + ').');
     if (s === 'kv') {
-      for (const [k, v] of rows) await d.put('kv', v, k);
+      prepared.kv = rows.filter((r) => Array.isArray(r) && r.length === 2);
     } else if (s === 'photos') {
-      for (const p of rows) await d.put('photos', { ...p, blob: p.blob ? await dataUrlToBlob(p.blob) : null, thumb: p.thumb ? await dataUrlToBlob(p.thumb) : null });
+      prepared.photos = [];
+      for (const p of rows) {
+        if (!p || !p.date) continue;
+        try {
+          prepared.photos.push({ ...p, blob: p.blob ? await dataUrlToBlob(p.blob) : null, thumb: p.thumb ? await dataUrlToBlob(p.thumb) : null });
+        } catch (e) {
+          throw new Error('Ein Foto im Backup ist beschädigt. Import abgebrochen, deine Daten sind unverändert.');
+        }
+      }
     } else {
-      const tx = d.transaction(s, 'readwrite');
-      for (const r of rows) tx.store.put(r);
-      await tx.done;
+      const key = s === 'checkins' ? 'date' : 'id';
+      prepared[s] = rows.filter((r) => r && r[key] !== undefined && r[key] !== null);
     }
+  }
+  if (!prepared.kv.some(([k]) => k === 'profile')) throw new Error('Im Backup fehlt das Profil – Import abgebrochen.');
+  // 2. In EINER Transaktion ersetzen: schlägt etwas fehl, bleibt alles wie vorher
+  const d = await db();
+  const tx = d.transaction(STORES, 'readwrite');
+  try {
+    for (const s of STORES) {
+      const st = tx.objectStore(s);
+      st.clear();
+      if (s === 'kv') for (const [k, v] of prepared.kv) st.put(v, k);
+      else for (const r of prepared[s]) st.put(r);
+    }
+    await tx.done;
+  } catch (e) {
+    try {
+      tx.abort();
+    } catch (x) {}
+    throw new Error('Import fehlgeschlagen, deine bisherigen Daten sind unverändert.');
   }
   notify('*');
 }
@@ -207,42 +233,47 @@ export function Backup() {
   const lastBackup = useLive(() => getKV('lastBackup', null), []);
   const profile = useLive(() => getKV('profile', null), []);
 
-  const doExport = async () => {
+  const [file, setFile] = useState(null);
+
+  const prepare = async () => {
     setBusy('Backup wird erstellt …');
     try {
       const data = await exportAll();
       const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
       const name = `dailyfit-backup-${today()}.json`;
-      const file = new File([blob], name, { type: 'application/json' });
-      let shared = false;
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file], title: 'Daily Fit Backup' });
-          shared = true;
-        } catch (e) {
-          if (e.name === 'AbortError') {
-            setBusy('');
-            return;
-          }
-        }
-      }
-      if (!shared) {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = name;
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(() => {
-          URL.revokeObjectURL(a.href);
-          a.remove();
-        }, 1000);
-      }
-      await setKV('lastBackup', Date.now());
-      toast(`Backup erstellt (${(blob.size / 1024 / 1024).toFixed(1)} MB)`);
+      setFile(new File([blob], name, { type: 'application/json' }));
     } catch (e) {
       toast('Backup fehlgeschlagen: ' + e.message);
     }
     setBusy('');
+  };
+
+  // Teilen direkt aus dem Tippen heraus (iOS verlangt eine Nutzeraktion)
+  const saveFile = async () => {
+    if (!file) return;
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: 'Daily Fit Backup' });
+        await setKV('lastBackup', Date.now());
+        setFile(null);
+        toast('Backup gespeichert');
+      } catch (e) {
+        if (e.name !== 'AbortError') toast('Teilen nicht möglich: ' + e.message);
+      }
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 1000);
+    await setKV('lastBackup', Date.now());
+    setFile(null);
+    toast('Backup heruntergeladen');
   };
 
   const onFile = async (e) => {
@@ -275,9 +306,16 @@ export function Backup() {
           </p>
           <p class="small muted mt">{lastBackup ? 'Letztes Backup: ' + new Date(lastBackup).toLocaleString('de-DE') : 'Noch kein Backup erstellt.'}</p>
         </Card>
-        <Btn block icon="download" onClick={doExport} disabled={!!busy}>
-          Backup erstellen
-        </Btn>
+        {!file ? (
+          <Btn block icon="download" onClick={prepare} disabled={!!busy}>
+            Backup erstellen
+          </Btn>
+        ) : (
+          <Btn block icon="download" onClick={saveFile}>
+            Backup sichern ({(file.size / 1024 / 1024).toFixed(1)} MB)
+          </Btn>
+        )}
+        {file && <p class="tiny dim center-text">Tippe auf „Backup sichern" und wähle „In Dateien sichern", z. B. in iCloud Drive.</p>}
         <Btn block kind="secondary" icon="upload" onClick={() => fileRef.current.click()} disabled={!!busy}>
           Backup wiederherstellen
         </Btn>

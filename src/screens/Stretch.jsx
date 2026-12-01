@@ -137,7 +137,8 @@ function Player({ routine, profile }) {
   const [paused, setPaused] = useState(null); // verbleibende ms wenn pausiert
   const [voice, setVoice] = useState(profile?.voice !== false);
   const [now, setNow] = useState(Date.now());
-  const held = useRef(0);
+  const heldMap = useRef({});
+  const held = { get current() { return Object.values(heldMap.current).reduce((a, b) => a + b, 0); } };
   const lastBeep = useRef(null);
   const saved = useRef(false);
   useWakeLock(phase !== 'done');
@@ -150,7 +151,7 @@ function Player({ routine, profile }) {
     const st = steps[i];
     const prev = steps[i - 1];
     if (prev && prev.stretch.id === st.stretch.id) say('Seite wechseln');
-    else say(`${i === 0 ? '' : 'Als Nächstes: '}${st.stretch.name}${st.side ? ', ' + st.side + 'e Seite' : ''}`);
+    else say(`${i === 0 ? '' : 'Als Nächstes: '}${st.stretch.name}${st.side ? (st.side === 'rechts' ? ', rechte Seite' : ', linke Seite') : ''}`);
   };
 
   useEffect(() => {
@@ -194,7 +195,7 @@ function Player({ routine, profile }) {
       return;
     }
     // hold beendet
-    held.current += step.secs;
+    heldMap.current[idx] = step.secs;
     if (idx + 1 >= steps.length) return finish();
     setIdx(idx + 1);
     setPhase('prep');
@@ -203,7 +204,7 @@ function Player({ routine, profile }) {
   };
 
   const skip = () => {
-    if (phase === 'hold') held.current += Math.max(0, step.secs - leftS);
+    if (phase === 'hold') heldMap.current[idx] = Math.max(heldMap.current[idx] || 0, step.secs - leftS);
     if (idx + 1 >= steps.length) return finish();
     setIdx(idx + 1);
     setPhase('prep');
@@ -337,7 +338,8 @@ export function RoutineEditor({ id }) {
   const save = async (start) => {
     if (!r.name.trim()) return toast('Bitte einen Namen eingeben');
     if (!r.items.length) return toast('Füge mindestens eine Übung hinzu');
-    const out = { id: preset || isNew ? uid() : r.id, name: r.name.trim(), items: r.items, createdAt: r.createdAt || Date.now() };
+    const items = r.items.map((it) => ({ ...it, secs: Math.max(5, Math.min(300, Math.round(it.secs) || 30)) }));
+    const out = { id: preset || isNew ? uid() : r.id, name: r.name.trim(), items, createdAt: r.createdAt || Date.now() };
     if (preset && out.name === preset.name) out.name = preset.name + ' (eigene)';
     await put('routines', out);
     if (start) replace('/stretch/play/' + out.id);
@@ -370,7 +372,7 @@ export function RoutineEditor({ id }) {
                   <div class="row-sub">{s.bilateral ? 'beide Seiten' : s.area}</div>
                 </div>
                 <div style={{ width: '82px' }}>
-                  <NumInput value={it.secs} onChange={(v) => setItem(i, { secs: Math.max(5, Math.min(300, Math.round(v) || 30)) })} suffix="s" decimals={false} />
+                  <NumInput value={it.secs} onChange={(v) => setItem(i, { secs: Number.isNaN(v) ? NaN : Math.round(v) })} suffix="s" decimals={false} />
                 </div>
               </div>
               <div class="hstack" style={{ justifyContent: 'flex-end', marginTop: '4px' }}>

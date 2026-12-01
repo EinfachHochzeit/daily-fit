@@ -54,7 +54,13 @@ async function getJson(url, ms = 9000) {
 
 /** Produkt per Barcode. Gibt null zurück, wenn nicht gefunden. */
 export async function fetchBarcode(code) {
-  const j = await getJson(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`);
+  let j;
+  try {
+    j = await getJson(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`);
+  } catch (e) {
+    if (String(e.message).includes('HTTP 404')) return null;
+    throw e;
+  }
   if (!j || j.status !== 1 || !j.product) return null;
   return mapProduct({ ...j.product, code: j.product.code || code });
 }

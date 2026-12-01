@@ -138,7 +138,7 @@ await step('more', async () => {
   await p.goto(BASE + '#/checkin'); await p.waitForTimeout(400); await shot('72-checkin');
   await p.goto(BASE + '#/'); await p.waitForTimeout(700); await shot('73-today-final', true);
   // Backup-Export
-  const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }).catch(() => null), (async () => { await p.goto(BASE + '#/backup'); await p.waitForTimeout(300); await click('Backup erstellen'); })()]);
+  const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }).catch(() => null), (async () => { await p.goto(BASE + '#/backup'); await p.waitForTimeout(300); await click('Backup erstellen'); await p.waitForTimeout(800); await p.getByText(/Backup sichern/).first().click(); })()]);
   console.log('download:', dl ? await dl.suggestedFilename() : 'none');
   if (dl) await dl.saveAs('/tmp/backup.json');
 });

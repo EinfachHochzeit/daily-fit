@@ -128,6 +128,25 @@ export function usePrevious(v) {
   return r.current;
 }
 
+/** Heutiges Datum, das sich nach Mitternacht bzw. beim Zurückkehren in die App aktualisiert. */
+export function useToday() {
+  const [t, setT] = useState(today());
+  useEffect(() => {
+    const check = () => setT((old) => (old === today() ? old : today()));
+    const iv = setInterval(check, 60000);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+    window.addEventListener('pageshow', check);
+    return () => {
+      clearInterval(iv);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
+      window.removeEventListener('pageshow', check);
+    };
+  }, []);
+  return t;
+}
+
 /* ---------- Wake Lock ---------- */
 export function useWakeLock(active) {
   useEffect(() => {
@@ -136,7 +155,10 @@ export function useWakeLock(active) {
     let cancelled = false;
     const req = async () => {
       try {
-        lock = await navigator.wakeLock.request('screen');
+        if (lock && !lock.released) return;
+        const l = await navigator.wakeLock.request('screen');
+        if (cancelled) l.release().catch(() => {});
+        else lock = l;
       } catch (e) {
         /* nicht unterstützt */
       }
@@ -158,7 +180,16 @@ export function useWakeLock(active) {
 
 /* ---------- Ton & Sprache ---------- */
 let actx = null;
+let speechUnlocked = false;
 export function unlockAudio() {
+  try {
+    if (!speechUnlocked && 'speechSynthesis' in window) {
+      speechUnlocked = true;
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+    }
+  } catch (e) {}
   try {
     if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
     if (actx.state === 'suspended') actx.resume();

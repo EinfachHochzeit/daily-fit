@@ -60,7 +60,7 @@ export function LaufenTab() {
           GPX importieren
         </Btn>
       </div>
-      <input ref={fileRef} type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" style={{ display: 'none' }} onChange={onFile} />
+      <input ref={fileRef} type="file" style={{ display: 'none' }} onChange={onFile} />
       <p class="tiny dim">
         GPX exportieren: In den meisten Lauf-Apps (z. B. Garmin, Runtastic, Komoot) beim Lauf auf „Teilen/Exportieren → GPX" tippen, in „Dateien" sichern und hier auswählen.
       </p>

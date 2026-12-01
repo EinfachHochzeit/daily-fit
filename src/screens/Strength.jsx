@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Header, Card, Btn, Field, NumInput, TextInput, Sheet, Empty, IconBtn, Choice, toast, confirmDialog } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
-import { useLive, today, fmtDur, fmtDate, fmtMax, useNow, beep, unlockAudio } from '../lib/util.js';
+import { useLive, today, fmtDur, fmtDate, fmtMax, useNow, beep, unlockAudio, useWakeLock } from '../lib/util.js';
 import { all, get, put, del, uid, getKV } from '../lib/db.js';
 import { activeSession } from '../lib/data.js';
 import { KINDS, GROUPS, lastSetsFor, describeSets, sessionMetric, exerciseHistory } from '../lib/calc.js';
@@ -259,6 +259,9 @@ export function SessionScreen({ id }) {
   const [picker, setPicker] = useState(false);
   const [summary, setSummary] = useState(null);
   const now = useNow(1000, !!s && !s.end);
+  const sRef = useRef(null);
+  sRef.current = s;
+  useWakeLock(!!s && !s.end);
 
   useEffect(() => {
     if (loaded && !s) setS(loaded);
@@ -483,7 +486,7 @@ export function SessionScreen({ id }) {
           Training verwerfen
         </Btn>
       </div>
-      {s.restEnd && s.restEnd > now - 1000 && <RestBar end={s.restEnd} onChange={(e) => update({ ...s, restEnd: e })} onDone={() => update({ ...s, restEnd: null })} />}
+      {s.restEnd && s.restEnd > now - 1000 && <RestBar end={s.restEnd} onChange={(e) => update({ ...sRef.current, restEnd: e })} onDone={() => sRef.current && update({ ...sRef.current, restEnd: null })} />}
       {picker && <ExercisePicker exercises={exercises} onPick={addExercise} onClose={() => setPicker(false)} />}
     </div>
   );
@@ -659,7 +662,7 @@ export function WorkoutEditor({ id }) {
   };
   const save = async (start) => {
     if (!w.name.trim()) return toast('Bitte einen Namen eingeben');
-    const out = { ...w, name: w.name.trim(), id: w.id || uid() };
+    const out = { ...w, name: w.name.trim(), id: w.id || uid(), items: w.items.map((it) => ({ ...it, sets: Math.max(1, Math.min(10, Math.round(it.sets) || 3)) })) };
     await put('workouts', out);
     if (start) startWorkout(out);
     else back('/train');
@@ -689,7 +692,7 @@ export function WorkoutEditor({ id }) {
               </div>
               <div class="grid2 mt">
                 <Field label="Sätze">
-                  <NumInput value={it.sets} onChange={(v) => setItem(i, { sets: Math.max(1, Math.min(10, Math.round(v) || 1)) })} decimals={false} />
+                  <NumInput value={it.sets} onChange={(v) => setItem(i, { sets: Number.isNaN(v) ? NaN : Math.round(v) })} decimals={false} />
                 </Field>
                 <Field label={ex?.kind === 'time' ? 'Ziel (Sek.)' : 'Ziel-Wdh.'}>
                   <NumInput value={it.reps} onChange={(v) => setItem(i, { reps: Math.round(v) || null })} decimals={false} />
