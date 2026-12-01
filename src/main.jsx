@@ -26,6 +26,13 @@ window.addEventListener('unhandledrejection', (e) => {
 (async () => {
   try {
     await seedIfNeeded();
+    if (import.meta.env.VITE_PREVIEW) {
+      const { getKV } = await import('./lib/db.js');
+      if (!(await getKV('profile', null))) {
+        const { seedDemo } = await import('./lib/demo.js');
+        await seedDemo();
+      }
+    }
   } catch (e) {
     console.error('Seed fehlgeschlagen', e);
   }

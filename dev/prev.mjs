@@ -1,0 +1,10 @@
+import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();
+const errs = []; p.on('pageerror', e => errs.push(e.message));
+await p.goto('http://localhost:5180/index.html'); await p.waitForTimeout(2000);
+await p.screenshot({ path: '/tmp/shots/p1.png' });
+await p.goto('http://localhost:5180/index.html#/progress?tab=kraft'); await p.waitForTimeout(800);
+await p.screenshot({ path: '/tmp/shots/p2.png' });
+console.log(errs.join('\n') || 'no errors');
+await b.close();

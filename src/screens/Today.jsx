@@ -59,6 +59,12 @@ export function Today() {
     <div class="page">
       <Header big title={greet} sub={fmtDate(d, { noRelative: true })} right={streak > 1 && <span class="chip" title="Check-in-Serie"><Icon name="flame" size={16} /> {streak} Tage</span>} />
       <div class="stack">
+        {import.meta.env.VITE_PREVIEW && (
+          <div class="card small" style={{ borderColor: 'var(--accent)' }}>
+            <b class="accent">Vorschau mit Beispieldaten.</b>{' '}
+            <span class="muted">Kamera, Barcodescanner, Online-Suche, Karten und Backup-Download funktionieren erst in der installierten App. Eingaben werden hier nicht dauerhaft gespeichert.</span>
+          </div>
+        )}
         {active && (
           <button class="banner" onClick={() => go('/session/' + active.id)}>
             <Icon name="train" />
