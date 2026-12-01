@@ -471,46 +471,128 @@ export function FoodPortion({ id, date, meal, entryId }) {
 }
 
 /* ================= Eigenes Produkt / bearbeiten ================= */
+const NUTRI_LABELS = { kcal: 'Kalorien', protein: 'Eiweiß', carbs: 'Kohlenhydrate', fat: 'Fett', sugar: 'Zucker' };
+
+function resultInfo(r) {
+  if (!r || r.found.length === 0) return { bad: true, text: 'Keine Nährwerte gefunden.' };
+  const missing = ['kcal', 'fat', 'carbs', 'protein'].filter((k) => r[k] === undefined).map((k) => NUTRI_LABELS[k]);
+  return {
+    bad: missing.length > 0 || r.plausible === false,
+    text:
+      (missing.length ? `Nicht erkannt: ${missing.join(', ')}. ` : 'Alle Hauptwerte erkannt. ') +
+      (r.plausible === false ? 'Die Werte passen nicht ganz zusammen – bitte mit der Packung vergleichen.' : 'Bitte kurz mit der Packung vergleichen.')
+  };
+}
+
+/** Zuschneiden: Rahmen um die Nährwerttabelle ziehen */
+function Cropper({ file, onDone, onCancel }) {
+  const url = useMemo(() => URL.createObjectURL(file), [file]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const box = useRef();
+  const imgRef = useRef();
+  const [rect, setRect] = useState(null); // in Anteilen 0..1
+  const start = useRef(null);
+  const pos = (e) => {
+    const r = box.current.getBoundingClientRect();
+    return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+  };
+  const down = (e) => {
+    e.preventDefault();
+    box.current.setPointerCapture(e.pointerId);
+    start.current = pos(e);
+    setRect({ x: start.current[0], y: start.current[1], w: 0, h: 0 });
+  };
+  const move = (e) => {
+    if (!start.current) return;
+    const [x, y] = pos(e);
+    const [sx, sy] = start.current;
+    setRect({ x: Math.min(x, sx), y: Math.min(y, sy), w: Math.abs(x - sx), h: Math.abs(y - sy) });
+  };
+  const up = () => {
+    start.current = null;
+  };
+  const run = async () => {
+    const img = imgRef.current;
+    if (!rect || rect.w < 0.05 || rect.h < 0.05) return onDone(file);
+    const c = document.createElement('canvas');
+    const sx = rect.x * img.naturalWidth;
+    const sy = rect.y * img.naturalHeight;
+    c.width = Math.round(rect.w * img.naturalWidth);
+    c.height = Math.round(rect.h * img.naturalHeight);
+    c.getContext('2d').drawImage(img, sx, sy, c.width, c.height, 0, 0, c.width, c.height);
+    c.toBlob((b) => onDone(b), 'image/jpeg', 0.95);
+  };
+  return (
+    <Sheet open title="Tabelle markieren" onClose={onCancel} full>
+      <div class="stack">
+        <p class="small muted">Zieh mit dem Finger einen Rahmen nur um die Nährwerttabelle – ohne Rand, Barcode oder Zutatenliste.</p>
+        <div ref={box} style={{ position: 'relative', touchAction: 'none', userSelect: 'none', borderRadius: '12px', overflow: 'hidden' }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          <img ref={imgRef} src={url} alt="" style={{ width: '100%', display: 'block', pointerEvents: 'none' }} />
+          {rect && (
+            <div
+              style={{
+                position: 'absolute',
+                left: rect.x * 100 + '%',
+                top: rect.y * 100 + '%',
+                width: rect.w * 100 + '%',
+                height: rect.h * 100 + '%',
+                border: '3px solid var(--accent)',
+                boxShadow: '0 0 0 9999px rgba(0,0,0,.45)',
+                borderRadius: '6px'
+              }}
+            />
+          )}
+        </div>
+        <Btn block onClick={run}>
+          {rect && rect.w > 0.05 ? 'Markierten Bereich auswerten' : 'Ganzes Foto auswerten'}
+        </Btn>
+      </div>
+    </Sheet>
+  );
+}
+
 function LabelScan({ onResult }) {
   const fileRef = useRef();
-  const [busy, setBusy] = useState(null); // { p, msg }
+  const [mode, setMode] = useState(null); // null | 'text'
+  const [txt, setTxt] = useState('');
+  const [crop, setCrop] = useState(null);
+  const [busy, setBusy] = useState(null);
   const [info, setInfo] = useState(null);
-  const onFile = async (e) => {
-    const file = e.currentTarget.files[0];
-    e.currentTarget.value = '';
-    if (!file) return;
+  const [parsed, setParsed] = useState(null);
+
+  useEffect(() => {
+    if (!txt.trim()) return setParsed(null);
+    let alive = true;
+    import('../lib/ocr.js').then(({ parseNutrition }) => alive && setParsed(parseNutrition(txt)));
+    return () => {
+      alive = false;
+    };
+  }, [txt]);
+
+  const runOcr = async (blob) => {
+    setCrop(null);
     setInfo(null);
     setBusy({ p: 0, msg: 'Wird vorbereitet …' });
     try {
       const { readLabel, parseNutrition } = await import('../lib/ocr.js');
-      const text = await readLabel(file, (p, msg) => setBusy({ p, msg }));
+      const text = await readLabel(blob, (p, msg) => setBusy({ p, msg }));
       const r = parseNutrition(text);
       onResult(r);
-      const labels = { kcal: 'Kalorien', fat: 'Fett', carbs: 'Kohlenhydrate', protein: 'Eiweiß' };
-      const missing = Object.keys(labels).filter((k) => r[k] === undefined).map((k) => labels[k]);
-      setInfo(
-        r.found.length === 0
-          ? { bad: true, text: 'Auf dem Foto wurden keine Nährwerte erkannt. Fotografiere die Tabelle gerade, scharf und formatfüllend – oder trag die Werte von Hand ein.' }
-          : {
-              bad: missing.length > 0 || r.plausible === false,
-              text:
-                (missing.length ? `Nicht erkannt: ${missing.join(', ')}. ` : 'Alle Hauptwerte erkannt. ') +
-                (r.plausible === false ? 'Die Werte passen nicht ganz zusammen – bitte mit der Verpackung vergleichen.' : 'Bitte kurz mit der Verpackung vergleichen.')
-            }
-      );
+      setInfo(r.found.length ? resultInfo(r) : { bad: true, text: 'Auf dem Foto wurden keine Nährwerte erkannt. Probier „iPhone-Texterkennung“ – die ist meist deutlich genauer.' });
     } catch (err) {
       console.error(err);
-      setInfo({ bad: true, text: 'Texterkennung fehlgeschlagen. Beim ersten Mal muss sie einmalig geladen werden (ca. 6 MB) – prüfe die Internetverbindung.' });
+      setInfo({ bad: true, text: 'Texterkennung fehlgeschlagen. Beim ersten Mal wird sie einmalig geladen (ca. 6 MB) – prüfe die Internetverbindung.' });
     }
     setBusy(null);
   };
+
   return (
     <Card>
       <div class="hstack">
         <Icon name="camera" class="accent" />
         <div class="grow">
-          <div class="row-title">Nährwerte per Foto</div>
-          <div class="row-sub">Nährwerttabelle fotografieren, die Werte werden automatisch eingetragen</div>
+          <div class="row-title">Nährwerte automatisch eintragen</div>
+          <div class="row-sub">Nährwerttabelle der Packung erkennen lassen</div>
         </div>
       </div>
       {busy ? (
@@ -520,13 +602,72 @@ function LabelScan({ onResult }) {
             <div class="bar-fill" style={{ width: Math.round(busy.p * 100) + '%' }} />
           </div>
         </div>
+      ) : mode === 'text' ? (
+        <div class="stack mt">
+          <ol class="small muted" style={{ margin: 0, paddingLeft: '18px' }}>
+            <li>Tippe ins Feld unten, dann noch einmal hinein.</li>
+            <li>Wähle <b style={{ color: 'var(--text)' }}>„Text scannen“</b> (Symbol mit Rahmen und Zeilen).</li>
+            <li>Halte die Kamera auf die Tabelle und tippe auf <b style={{ color: 'var(--text)' }}>„Einsetzen“</b>.</li>
+          </ol>
+          <p class="tiny dim">Alternativ: Foto in der Fotos-App öffnen, Finger auf den Text halten → „Kopieren“ → hier einfügen.</p>
+          <textarea class="input" rows={5} value={txt} onInput={(e) => setTxt(e.currentTarget.value)} placeholder="Hier Text scannen oder einfügen …" style={{ fontSize: '15px' }} />
+          {parsed && (
+            <div class="small">
+              {parsed.found.length ? (
+                <div class="muted">
+                  Erkannt:{' '}
+                  {Object.entries(NUTRI_LABELS)
+                    .filter(([k]) => parsed[k] !== undefined)
+                    .map(([k, l]) => `${l} ${String(parsed[k]).replace('.', ',')}${k === 'kcal' ? ' kcal' : ' g'}`)
+                    .join(' · ')}
+                </div>
+              ) : (
+                <div class="danger-text">Noch keine Nährwerte im Text gefunden.</div>
+              )}
+            </div>
+          )}
+          <div class="hstack">
+            <Btn
+              class="grow"
+              disabled={!parsed || !parsed.found.length}
+              onClick={() => {
+                onResult(parsed);
+                setInfo(resultInfo(parsed));
+                setMode(null);
+                setTxt('');
+              }}
+            >
+              Werte übernehmen
+            </Btn>
+            <Btn kind="ghost" onClick={() => setMode(null)}>
+              Abbrechen
+            </Btn>
+          </div>
+        </div>
       ) : (
-        <Btn block kind="secondary" icon="camera" class="mt" onClick={() => fileRef.current.click()}>
-          Tabelle fotografieren
-        </Btn>
+        <div class="stack mt">
+          <Btn block icon="scan" onClick={() => setMode('text')}>
+            iPhone-Texterkennung (empfohlen)
+          </Btn>
+          <Btn block kind="secondary" icon="camera" onClick={() => fileRef.current.click()}>
+            Foto in der App auswerten
+          </Btn>
+        </div>
       )}
       {info && <p class={'small mt ' + (info.bad ? 'danger-text' : 'good-text')}>{info.text}</p>}
-      <input ref={fileRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={onFile} />
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.currentTarget.files[0];
+          e.currentTarget.value = '';
+          if (f) setCrop(f);
+        }}
+      />
+      {crop && <Cropper file={crop} onDone={runOcr} onCancel={() => setCrop(null)} />}
     </Card>
   );
 }

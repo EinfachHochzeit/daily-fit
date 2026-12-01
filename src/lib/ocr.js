@@ -192,6 +192,37 @@ export function parseNutrition(rawText) {
       if (pick) res[key] = pick.v;
     }
   }
+  // Spaltenweise gelesene Tabellen (typisch für iPhone-Texterkennung):
+  // erst alle Bezeichnungen untereinander, dann alle Werte untereinander → der Reihe nach zuordnen
+  const SLOTS = [
+    ['energy', /brennwert|energie/i, null],
+    ['satfat', /ges[aä]tt|fetts[aä]ur/i, null],
+    ['mono', /einfach|mehrfach/i, null],
+    ...rules.filter(([k]) => k !== 'fat'),
+    ['fat', /\bfett\b|^fett/i, null],
+    ['polyol', /mehrwertig|st[aä]rke/i, null]
+  ];
+  const isValueLine = (l) => /\d/.test(l) && !/[a-zäöüß]{3,}/i.test(l.replace(/kcal|kj/gi, ''));
+  const labels = [];
+  const values = [];
+  for (const l of lines) {
+    if (isValueLine(l)) {
+      if (/k\s*j|kcal/i.test(l)) continue; // Energie wird oben separat erkannt
+      values.push(l);
+      continue;
+    }
+    if (valuesIn(l).length) continue; // Zeile mit Bezeichnung UND Wert wurde oben schon verarbeitet
+    const slot = SLOTS.find(([, re, not]) => re.test(l) && !(not && not.test(l)));
+    if (slot && slot[0] !== 'energy') labels.push(slot[0]);
+  }
+  if (labels.length >= 2 && values.length >= labels.length) {
+    labels.forEach((key, i) => {
+      if (res[key] !== undefined || ['satfat', 'mono', 'polyol'].includes(key)) return;
+      const v = valuesIn(values[i])[0];
+      if (v) res[key] = v.v;
+    });
+  }
+
   // Plausibilität
   if (res.sugar !== undefined && res.carbs !== undefined && res.sugar > res.carbs) delete res.sugar;
   if (res.kcal !== undefined && (res.kcal > 950 || res.kcal < 0)) delete res.kcal;

@@ -37,7 +37,8 @@ const P = {
   photo: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01',
   map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14',
   list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
-  copy: 'M9 9h11v11H9zM5 15H4V4h11v1'
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  scan: 'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 10h8M8 14h5'
 };
 
 export function Icon({ name, size = 22, stroke = 2, fill = false, class: cls = '', style }) {
